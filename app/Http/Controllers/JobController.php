@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Job;
+use App\Support\Discount;
 use App\Models\DailySalesLog;
 use App\Models\Customer;
 use App\Models\Vehicle;
@@ -440,17 +441,44 @@ class JobController extends Controller
      */
     public function update(Request $request, Job $job)
     {
+        // Older forms/clients send a plain MVR "discount".
+        if (!$request->filled('discount_type') && $request->has('discount')) {
+            $request->merge(['discount_type' => Discount::TYPE_AMOUNT, 'discount_value' => $request->input('discount')]);
+        }
+
         $validated = $request->validate([
             'travel_charges' => ['required', 'numeric', 'min:0'],
-            'discount' => ['required', 'numeric', 'min:0'],
+            'discount_type' => ['required', Rule::in(Discount::TYPES)],
+            'discount_value' => ['nullable', 'numeric', 'min:0', Rule::when($request->input('discount_type') === Discount::TYPE_PERCENT, ['max:100'])],
+            'discount_reason' => [Rule::requiredIf(fn () => (float) $request->input('discount_value') > 0), 'nullable', 'string', 'max:255'],
+        ], [
+            'discount_value.max' => 'A percentage discount cannot be more than 100%.',
+            'discount_reason.required' => 'Please give a reason for the discount.',
         ]);
 
+        $value = (float) ($validated['discount_value'] ?? 0);
+        $previous = (float) $job->discount;
+
         $job->travel_charges = $validated['travel_charges'];
-        $job->discount = $validated['discount'];
+        $job->discount_type = $value > 0 ? $validated['discount_type'] : null;
+        $job->discount_value = $value;
+        $job->discount_reason = $value > 0 ? ($validated['discount_reason'] ?? null) : null;
+        $job->discount = 0;
         $job->save();
 
         // Labour + parts will be recalculated from items
         $job->recalculateTotals();
+
+        if ((float) $job->discount !== $previous) {
+            $label = $job->discount_type === Discount::TYPE_PERCENT ? rtrim(rtrim(number_format($value, 2), '0'), '.') . '%' : 'MVR ' . number_format($value, 2);
+            ActivityLog::record(
+                'job.discount_updated',
+                $job->discount > 0
+                    ? "Job #{$job->id} discount set to {$label} (MVR " . number_format($job->discount, 2) . ')' . ($job->discount_reason ? " – {$job->discount_reason}" : '')
+                    : "Job #{$job->id} discount removed",
+                $job
+            );
+        }
 
         return back()->with('success', 'Charges updated successfully.');
     }

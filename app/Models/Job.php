@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Discount;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -210,6 +211,9 @@ class Job extends Model
         'parts_total',
         'travel_charges',
         'discount',
+        'discount_type',
+        'discount_value',
+        'discount_reason',
         'gst_amount',
         'total_amount',
         'scheduled_at',
@@ -234,6 +238,7 @@ class Job extends Model
         'parts_total'       => 'decimal:2',
         'travel_charges'    => 'decimal:2',
         'discount'          => 'decimal:2',
+        'discount_value'    => 'decimal:2',
         'gst_amount'        => 'decimal:2',
         'total_amount'      => 'decimal:2',
         'updated_at'        => 'datetime',
@@ -408,8 +413,6 @@ class Job extends Model
 
     public function recalculateTotals(): void
     {
-        $GST_RATE = 0.08;
-
         // Sum parts (non-service items)
         $partsTotal = $this->items()
             ->where('is_service', false)
@@ -423,10 +426,14 @@ class Job extends Model
         $this->parts_total  = $partsTotal;
         $this->labour_total = $labourTotal;
 
-        $subtotal = $labourTotal
-            + $this->travel_charges
-            + $partsTotal
-            - $this->discount;
+        $gross = (float) $labourTotal + (float) $this->travel_charges + (float) $partsTotal;
+
+        // Discount: MVR amount or % of the subtotal. Older jobs only have the MVR amount.
+        $this->discount = $this->discount_type
+            ? Discount::amount($this->discount_type, $this->discount_value, $gross)
+            : round(min(max(0, (float) $this->discount), max(0, $gross)), 2);
+
+        $subtotal = $gross - (float) $this->discount;
 
         // GST base:
         // - Any job item explicitly marked GST-applicable
@@ -441,12 +448,11 @@ class Job extends Model
             })
             ->sum('subtotal');
 
-        // Apply discount to GST base first (simple rule; avoids over-charging GST when discount exists).
-        $gstBaseAfterDiscount = max(0, (float) $gstBase - (float) $this->discount);
-        $gstAmount = round($gstBaseAfterDiscount * $GST_RATE, 2);
+        // GST is charged on the price after discount; the discount is shared across all lines.
+        $gstAmount = Discount::gst((float) $gstBase, (float) $this->discount, $gross);
 
         $this->gst_amount = $gstAmount;
-        $this->total_amount = $subtotal + $gstAmount;
+        $this->total_amount = round($subtotal + $gstAmount, 2);
 
         $this->save();
 

@@ -250,6 +250,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('sales/daily/{dailySalesLog}/quotation-validity', [DailySalesController::class, 'updateQuotationValidity'])->name('sales.daily.update-quotation-validity');
         Route::patch('sales/daily/{dailySalesLog}/po-number', [DailySalesController::class, 'updatePoNumber'])->name('sales.daily.update-po-number');
         Route::patch('sales/daily/{dailySalesLog}/approval-method', [DailySalesController::class, 'updateApprovalMethod'])->name('sales.daily.update-approval-method');
+        Route::patch('sales/daily/{dailySalesLog}/discount', [DailySalesController::class, 'updateDiscount'])->name('sales.daily.update-discount');
         Route::patch('sales/daily/{dailySalesLog}/notes', [DailySalesController::class, 'updateNotes'])->name('sales.daily.update-notes');
         Route::patch('sales/daily/{dailySalesLog}/search-note', [DailySalesController::class, 'updateSearchNote'])->name('sales.daily.update-search-note');
         Route::post('sales/daily/{dailySalesLog}/create-customer', [DailySalesController::class, 'createAndSetCustomer'])->name('sales.daily.create-customer');

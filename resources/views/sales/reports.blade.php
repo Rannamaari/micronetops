@@ -72,6 +72,13 @@
                 </div>
             </div>
 
+            @if($totalDiscount > 0)
+                <div class="bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 sm:rounded-lg px-4 py-3 text-sm text-rose-800 dark:text-rose-200 flex flex-wrap justify-between gap-2">
+                    <span>Discounts given: <strong>{{ number_format($totalDiscount, 2) }} MVR</strong> on {{ $discountedSalesCount }} {{ \Illuminate\Support\Str::plural('sale', $discountedSalesCount) }}</span>
+                    <span class="text-rose-600 dark:text-rose-300">Totals above are after discount.</span>
+                </div>
+            @endif
+
             {{-- Unit Breakdown --}}
             @if($unitBreakdown->isNotEmpty() && !$businessUnit)
                 <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg p-4 sm:p-6">

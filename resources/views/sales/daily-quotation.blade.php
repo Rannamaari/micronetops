@@ -155,6 +155,12 @@
                 <td>Subtotal</td>
                 <td class="text-right">{{ number_format($totals['subtotal'], 2) }} MVR</td>
             </tr>
+            @if($totals['discount'] > 0)
+            <tr>
+                <td>{{ $totals['discount_label'] }}</td>
+                <td class="text-right">-{{ number_format($totals['discount'], 2) }} MVR</td>
+            </tr>
+            @endif
             @if($totals['gst'] > 0)
             <tr>
                 <td>GST (8%)</td>

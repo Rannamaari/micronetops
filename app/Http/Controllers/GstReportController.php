@@ -96,6 +96,15 @@ class GstReportController extends Controller
             $taxable = round((float) $sale->lines->where('is_gst_applicable', true)->sum('line_total'), 2);
             $gst = round((float) $sale->lines->where('is_gst_applicable', true)->sum('gst_amount'), 2);
             $unclassified = round((float) $sale->lines->where('is_gst_applicable', false)->sum('line_total'), 2);
+
+            // A discount lowers the taxable value; it is shared across all lines.
+            $totals = $sale->totals;
+            if ($totals['discount'] > 0 && $totals['subtotal'] > 0) {
+                $share = 1 - $totals['discount'] / $totals['subtotal'];
+                $taxable = round($taxable * $share, 2);
+                $unclassified = round($unclassified * $share, 2);
+                $gst = $totals['gst'];
+            }
             $tin = strtoupper(trim((string) $sale->customer?->gst_number));
 
             return [

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Support\Discount;
 use Illuminate\Support\Facades\Auth;
 
 class DailySalesLog extends Model
@@ -36,6 +37,9 @@ class DailySalesLog extends Model
         'payment_method',
         'cash_tendered',
         'transfer_account_id',
+        'discount_type',
+        'discount_value',
+        'discount_reason',
     ];
 
     protected $casts = [
@@ -44,6 +48,7 @@ class DailySalesLog extends Model
         'quotation_validity_days' => 'integer',
         'submitted_at' => 'datetime',
         'cash_tendered' => 'decimal:2',
+        'discount_value' => 'decimal:2',
     ];
 
     public function setDateAttribute($value)
@@ -240,7 +245,7 @@ class DailySalesLog extends Model
             'search_note'    => $this->search_note,
             'po_number'      => $this->po_number,
             'approval_method' => $this->approval_method ?: 'not_applicable',
-        ]);
+        ] + $this->discountAttributesForJob());
         $job->save();
 
         $job->items()->delete();
@@ -309,7 +314,7 @@ class DailySalesLog extends Model
                 'payment_status' => $markPaid ? 'paid' : 'unpaid',
                 'priority'       => 'normal',
                 'completed_at'   => now(),
-            ]);
+            ] + $this->discountAttributesForJob());
             $job->save();
         } else {
             $job = Job::create([
@@ -334,7 +339,7 @@ class DailySalesLog extends Model
                 'payment_status' => $markPaid ? 'paid' : 'unpaid',
                 'priority'       => 'normal',
                 'completed_at'   => now(),
-            ]);
+            ] + $this->discountAttributesForJob());
         }
 
         foreach ($this->lines as $line) {
@@ -479,14 +484,42 @@ class DailySalesLog extends Model
 
     public function getTotalsAttribute(): array
     {
-        $subtotal = $this->lines->sum('line_total');
-        $gst = $this->lines->sum('gst_amount');
-        $grand = $subtotal + $gst;
+        $subtotal = (float) $this->lines->sum('line_total');
+        $discount = Discount::amount($this->discount_type, $this->discount_value, $subtotal);
+
+        if ($discount > 0) {
+            // GST on the price after discount (discount shared across the lines).
+            $gstBase = (float) $this->lines->where('is_gst_applicable', true)->sum('line_total');
+            $gst = Discount::gst($gstBase, $discount, $subtotal);
+        } else {
+            $gst = (float) $this->lines->sum('gst_amount');
+        }
 
         return [
             'subtotal' => $subtotal,
+            'discount' => $discount,
+            'discount_label' => Discount::label($this->discount_type, $this->discount_value),
+            'net' => round($subtotal - $discount, 2),
             'gst' => $gst,
-            'grand' => $grand,
+            'grand' => round($subtotal - $discount + $gst, 2),
+        ];
+    }
+
+    public function hasDiscount(): bool
+    {
+        return $this->discount_type !== null && (float) $this->discount_value > 0;
+    }
+
+    /**
+     * Discount fields copied to the invoice job.
+     */
+    public function discountAttributesForJob(): array
+    {
+        return [
+            'discount_type' => $this->hasDiscount() ? $this->discount_type : null,
+            'discount_value' => $this->hasDiscount() ? $this->discount_value : 0,
+            'discount_reason' => $this->hasDiscount() ? $this->discount_reason : null,
+            'discount' => 0, // recalculateTotals() works out the MVR amount
         ];
     }
 }

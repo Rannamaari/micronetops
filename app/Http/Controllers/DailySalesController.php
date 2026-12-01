@@ -10,6 +10,7 @@ use App\Models\DailySalesLog;
 use App\Models\DailySalesLine;
 use App\Models\EodReconciliation;
 use App\Models\InventoryItem;
+use App\Support\Discount;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -241,6 +242,60 @@ class DailySalesController extends Controller
         );
 
         return back()->with('success', 'Quotation validity updated.');
+    }
+
+    public function updateDiscount(Request $request, DailySalesLog $dailySalesLog)
+    {
+        if (!$dailySalesLog->canManageLineItems()) {
+            return back()->with('error', 'Cannot change the discount after payment has been recorded.');
+        }
+
+        $dailySalesLog->load('lines');
+        $subtotal = (float) $dailySalesLog->lines->sum('line_total');
+
+        $validated = $request->validate([
+            'discount_type' => ['required', Rule::in(Discount::TYPES)],
+            'discount_value' => [
+                'nullable', 'numeric', 'min:0',
+                $request->input('discount_type') === Discount::TYPE_PERCENT ? 'max:100' : 'max:' . $subtotal,
+            ],
+            'discount_reason' => [Rule::requiredIf(fn () => (float) $request->input('discount_value') > 0), 'nullable', 'string', 'max:255'],
+        ], [
+            'discount_value.max' => $request->input('discount_type') === Discount::TYPE_PERCENT
+                ? 'A percentage discount cannot be more than 100%.'
+                : 'The discount cannot be more than the subtotal (' . number_format($subtotal, 2) . ' MVR).',
+            'discount_reason.required' => 'Please give a reason for the discount.',
+        ]);
+
+        $value = (float) ($validated['discount_value'] ?? 0);
+
+        $dailySalesLog->update([
+            'discount_type' => $value > 0 ? $validated['discount_type'] : null,
+            'discount_value' => $value,
+            'discount_reason' => $value > 0 ? $validated['discount_reason'] : null,
+        ]);
+
+        $this->syncSalesDocuments($dailySalesLog);
+
+        $dailySalesLog->refresh()->load('lines');
+        $totals = $dailySalesLog->totals;
+
+        if ($value > 0) {
+            $label = $validated['discount_type'] === Discount::TYPE_PERCENT
+                ? rtrim(rtrim(number_format($value, 2), '0'), '.') . '%'
+                : 'MVR ' . number_format($value, 2);
+            ActivityLog::record(
+                'sale.discount_updated',
+                "Sale #{$dailySalesLog->id} discount {$label} (MVR " . number_format($totals['discount'], 2) . ") – {$validated['discount_reason']}",
+                $dailySalesLog
+            );
+
+            return back()->with('success', 'Discount of ' . number_format($totals['discount'], 2) . ' MVR applied.');
+        }
+
+        ActivityLog::record('sale.discount_updated', "Sale #{$dailySalesLog->id} discount removed", $dailySalesLog);
+
+        return back()->with('success', 'Discount removed.');
     }
 
     public function updateNotes(Request $request, DailySalesLog $dailySalesLog)
@@ -779,6 +834,8 @@ class DailySalesController extends Controller
         $totalCash = $logs->where('payment_method', 'cash')->sum(fn($l) => $l->totals['grand']);
         $totalTransfer = $logs->where('payment_method', 'transfer')->sum(fn($l) => $l->totals['grand']);
         $grandTotal = $filteredLogs->sum(fn($l) => $l->totals['grand']);
+        $totalDiscount = $filteredLogs->sum(fn($l) => $l->totals['discount']);
+        $discountedSalesCount = $filteredLogs->filter(fn($l) => $l->totals['discount'] > 0)->count();
 
         // For top items, use filtered logs' lines
         $allLines = $filteredLogs->flatMap->lines;
@@ -809,7 +866,7 @@ class DailySalesController extends Controller
         return view('sales.reports', compact(
             'dateFrom', 'dateTo', 'businessUnit', 'paymentMethod',
             'dailySummaries', 'totalCash', 'totalTransfer', 'grandTotal',
-            'topItems', 'unitBreakdown'
+            'topItems', 'unitBreakdown', 'totalDiscount', 'discountedSalesCount'
         ));
     }
 

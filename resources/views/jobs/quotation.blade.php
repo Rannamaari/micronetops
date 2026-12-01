@@ -207,10 +207,12 @@
                 <td>Parts</td>
                 <td class="text-right">{{ number_format($job->parts_total, 2) }} MVR</td>
             </tr>
+            @if((float) $job->discount > 0)
             <tr>
-                <td>Discount</td>
+                <td>{{ \App\Support\Discount::label($job->discount_type, $job->discount_value) }}</td>
                 <td class="text-right">-{{ number_format($job->discount, 2) }} MVR</td>
             </tr>
+            @endif
             <tr>
                 <td class="font-bold border-b">Total</td>
                 <td class="text-right font-bold border-b">

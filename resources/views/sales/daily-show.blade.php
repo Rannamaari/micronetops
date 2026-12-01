@@ -1041,11 +1041,17 @@
                             {{ $log->isSubmitted() ? 'Review the final totals, invoice state, and payment/account trail.' : ($screen === 'invoice' ? 'Convert the approved quotation to an invoice, then capture payment and submission here.' : 'Once the quotation is approved, review totals and convert or submit from this section.') }}
                         </p>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-center">
+                    <div class="grid grid-cols-1 {{ $totals['discount'] > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3' }} gap-3 sm:gap-4 text-center">
                         <div>
                             <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">Subtotal</p>
                             <p class="text-lg font-bold text-gray-700 dark:text-gray-300 mt-1">{{ number_format($totals['subtotal'], 2) }}</p>
                         </div>
+                        @if($totals['discount'] > 0)
+                            <div>
+                                <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">{{ $totals['discount_label'] }}</p>
+                                <p class="text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">-{{ number_format($totals['discount'], 2) }}</p>
+                            </div>
+                        @endif
                         <div>
                             <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">GST 8%</p>
                             <p class="text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">{{ number_format($totals['gst'], 2) }}</p>
@@ -1055,6 +1061,68 @@
                             <p class="text-2xl font-bold text-gray-900 dark:text-gray-100 mt-1">{{ number_format($totals['grand'], 2) }} <span class="text-sm font-normal">MVR</span></p>
                         </div>
                     </div>
+
+                    {{-- Discount (MVR amount or %), until payment is recorded --}}
+                    @if($log->canManageLineItems())
+                        @php
+                            $discountOpen = $errors->has('discount_value') || $errors->has('discount_reason') || $errors->has('discount_type');
+                            $discountType = old('discount_type', $log->discount_type ?: 'percent') === 'amount' ? 'amount' : 'percent';
+                            $discountValue = old('discount_value', $log->hasDiscount() ? rtrim(rtrim(number_format((float) $log->discount_value, 2, '.', ''), '0'), '.') : '');
+                            $discountValue = is_numeric($discountValue) ? (string) $discountValue : '';
+                        @endphp
+                        <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700"
+                             x-data="{ open: {{ $discountOpen ? 'true' : 'false' }}, type: '{{ $discountType }}', value: '{{ $discountValue }}', subtotal: {{ (float) $totals['subtotal'] }},
+                                       get amount() { const v = parseFloat(this.value) || 0; return Math.min(this.type === 'percent' ? this.subtotal * Math.min(v, 100) / 100 : v, this.subtotal); } }">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="text-sm text-gray-700 dark:text-gray-300">
+                                    @if($log->hasDiscount())
+                                        <span class="font-medium">{{ $totals['discount_label'] }}: -{{ number_format($totals['discount'], 2) }} MVR</span>
+                                        @if($log->discount_reason)
+                                            <span class="text-gray-500 dark:text-gray-400">· {{ $log->discount_reason }}</span>
+                                        @endif
+                                    @else
+                                        <span class="text-gray-500 dark:text-gray-400">No discount</span>
+                                    @endif
+                                </div>
+                                <button type="button" @click="open = !open"
+                                        class="inline-flex items-center px-3 py-2 text-sm font-medium rounded-xl border border-gray-200 dark:border-gray-600 bg-white hover:bg-gray-100 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200">
+                                    {{ $log->hasDiscount() ? 'Change discount' : 'Give discount' }}
+                                </button>
+                            </div>
+
+                            <form method="POST" action="{{ route('sales.daily.update-discount', $log) }}" x-show="open" x-cloak class="mt-3 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                                @csrf
+                                @method('PATCH')
+                                <input type="hidden" name="discount_type" :value="type">
+                                <div class="sm:col-span-3">
+                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Discount in</label>
+                                    <div class="grid grid-cols-2 rounded-xl border border-gray-300 dark:border-gray-600 overflow-hidden text-sm font-semibold">
+                                        <button type="button" @click="type = 'percent'" :class="type === 'percent' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200'" class="py-2">%</button>
+                                        <button type="button" @click="type = 'amount'" :class="type === 'amount' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200'" class="py-2">MVR</button>
+                                    </div>
+                                </div>
+                                <div class="sm:col-span-3">
+                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1" x-text="type === 'percent' ? 'Percent (%)' : 'Amount (MVR)'"></label>
+                                    <input type="number" step="0.01" min="0" :max="type === 'percent' ? 100 : subtotal" name="discount_value" x-model="value"
+                                           class="w-full rounded-xl border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 text-sm">
+                                </div>
+                                <div class="sm:col-span-4">
+                                    <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Reason</label>
+                                    <input type="text" name="discount_reason" maxlength="255" value="{{ old('discount_reason', $log->discount_reason) }}"
+                                           placeholder="e.g. regular customer"
+                                           class="w-full rounded-xl border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100 text-sm">
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <button type="submit" class="w-full px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold">Apply</button>
+                                </div>
+                                <p class="sm:col-span-12 text-xs text-gray-500 dark:text-gray-400">
+                                    Discount: <span class="font-semibold" x-text="amount.toFixed(2)"></span> MVR. GST is worked out on the price after discount. To remove the discount, set it to 0.
+                                </p>
+                            </form>
+                        </div>
+                    @elseif($log->hasDiscount() && $log->discount_reason)
+                        <p class="mt-3 text-center text-xs text-gray-500 dark:text-gray-400">Discount reason: {{ $log->discount_reason }}</p>
+                    @endif
 
                     {{-- Payment info for submitted sales --}}
                     @if($log->isSubmitted() && $log->payment_method)

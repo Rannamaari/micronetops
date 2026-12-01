@@ -223,7 +223,9 @@
 
     {{-- Totals --}}
     @php
-        $subtotal = (float) $job->labour_total + (float) $job->travel_charges + (float) $job->parts_total - (float) $job->discount;
+        $grossSubtotal = (float) $job->labour_total + (float) $job->travel_charges + (float) $job->parts_total;
+        $discountAmount = (float) $job->discount;
+        $subtotal = $grossSubtotal - $discountAmount;
         $gst = (float) ($job->gst_amount ?? 0);
         $grand = (float) $job->total_amount;
         $hasWarranty = $job->items->contains(function ($item) {
@@ -235,8 +237,14 @@
             <tbody>
             <tr>
                 <td>Subtotal</td>
-                <td class="text-right">{{ number_format($subtotal, 2) }} MVR</td>
+                <td class="text-right">{{ number_format($grossSubtotal, 2) }} MVR</td>
             </tr>
+            @if($discountAmount > 0)
+            <tr>
+                <td>{{ \App\Support\Discount::label($job->discount_type, $job->discount_value) }}</td>
+                <td class="text-right">-{{ number_format($discountAmount, 2) }} MVR</td>
+            </tr>
+            @endif
             @if($gst > 0)
             <tr>
                 <td>GST (8%)</td>

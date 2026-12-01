@@ -418,11 +418,25 @@
                 <h3 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">
                     Charges
                 </h3>
-                <form method="POST" action="{{ route('jobs.update', $job) }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                @if($errors->hasAny(['travel_charges', 'discount_type', 'discount_value', 'discount_reason']))
+                    <div class="mb-3 px-3 py-2 rounded-md bg-red-50 text-red-700 text-sm">
+                        @foreach(['travel_charges', 'discount_type', 'discount_value', 'discount_reason'] as $field)
+                            @error($field)<div>{{ $message }}</div>@enderror
+                        @endforeach
+                    </div>
+                @endif
+                @php
+                    $jobDiscountType = old('discount_type', $job->discount_type ?: 'amount') === 'percent' ? 'percent' : 'amount';
+                    $jobDiscountValue = old('discount_value', $job->discount_type ? (float) $job->discount_value : (float) $job->discount);
+                    $jobDiscountValue = is_numeric($jobDiscountValue) ? rtrim(rtrim(number_format((float) $jobDiscountValue, 2, '.', ''), '0'), '.') : '';
+                @endphp
+                <form method="POST" action="{{ route('jobs.update', $job) }}" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+                      x-data="{ type: '{{ $jobDiscountType }}' }">
                     @csrf
                     @method('PATCH')
+                    <input type="hidden" name="discount_type" :value="type">
 
-                    <div>
+                    <div class="sm:col-span-3">
                         <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                             Labour (from services)
                         </label>
@@ -433,7 +447,7 @@
                                disabled>
                     </div>
 
-                    <div>
+                    <div class="sm:col-span-3">
                         <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                             Travel (MVR)
                         </label>
@@ -443,17 +457,42 @@
                                       focus:border-indigo-500 focus:ring-indigo-500">
                     </div>
 
-                    <div>
+                    <div class="sm:col-span-3">
                         <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                            Discount (MVR)
+                            Discount
                         </label>
-                        <input type="number" step="0.01" name="discount"
-                               value="{{ old('discount', $job->discount) }}"
+                        <div class="flex">
+                            <input type="number" step="0.01" min="0" :max="type === 'percent' ? 100 : null" name="discount_value"
+                                   value="{{ $jobDiscountValue }}"
+                                   class="block w-full rounded-l-md border-gray-300 text-sm
+                                          focus:border-indigo-500 focus:ring-indigo-500">
+                            <button type="button" @click="type = 'percent'"
+                                    :class="type === 'percent' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-300'"
+                                    class="px-3 text-sm font-semibold border-y border-l">%</button>
+                            <button type="button" @click="type = 'amount'"
+                                    :class="type === 'amount' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-300'"
+                                    class="px-3 text-sm font-semibold border rounded-r-md">MVR</button>
+                        </div>
+                    </div>
+
+                    <div class="sm:col-span-3">
+                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                            Discount reason
+                        </label>
+                        <input type="text" name="discount_reason" maxlength="255"
+                               value="{{ old('discount_reason', $job->discount_reason) }}"
+                               placeholder="e.g. regular customer"
                                class="block w-full rounded-md border-gray-300 text-sm
                                       focus:border-indigo-500 focus:ring-indigo-500">
                     </div>
 
-                    <div class="flex justify-end sm:justify-start">
+                    <div class="sm:col-span-12 flex flex-wrap items-center justify-between gap-2">
+                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                            GST is worked out on the price after discount. Set the discount to 0 to remove it.
+                            @if($job->discount > 0)
+                                Current discount: <strong>{{ number_format($job->discount, 2) }} MVR</strong>.
+                            @endif
+                        </p>
                         <button type="submit"
                                 class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md
                                        font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700
@@ -913,7 +952,7 @@
                     </div>
                     @if($job->discount > 0)
                     <div class="flex justify-between">
-                        <span class="text-gray-500 dark:text-gray-400">Discount</span>
+                        <span class="text-gray-500 dark:text-gray-400">{{ \App\Support\Discount::label($job->discount_type, $job->discount_value) }}@if($job->discount_reason) · {{ $job->discount_reason }}@endif</span>
                         <span class="text-red-600 dark:text-red-400 font-medium">
                             -{{ number_format($job->discount, 2) }} MVR
                         </span>
