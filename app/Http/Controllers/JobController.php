@@ -14,7 +14,6 @@ use App\Models\InventoryItem;
 use App\Services\InvoiceReminderSmsService;
 use App\Services\JobDesk;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
@@ -604,18 +603,10 @@ class JobController extends Controller
             $job = $draftSale->syncLinkedDraftJob() ?? $job;
         }
 
-        return view('jobs.invoice', $this->invoiceViewData($job, false));
+        return view('jobs.invoice', $this->invoiceViewData($job));
     }
 
-    /**
-     * Invoice opened by the customer from the WhatsApp link (signed URL, no login).
-     */
-    public function publicInvoice(Job $job)
-    {
-        return view('jobs.invoice', $this->invoiceViewData($job, true));
-    }
-
-    private function invoiceViewData(Job $job, bool $public): array
+    private function invoiceViewData(Job $job): array
     {
         $job->load(['customer', 'vehicle', 'acUnit', 'items.inventoryItem', 'payments']);
 
@@ -624,18 +615,12 @@ class JobController extends Controller
         // Simple invoice number pattern: JOB-<id>
         $invoiceNumber = 'JOB-' . str_pad($job->id, 5, '0', STR_PAD_LEFT);
 
-        $data = [
+        return [
             'job' => $job,
             'brand' => $brand,
             'invoiceNumber' => $invoiceNumber,
-            'isPublic' => $public,
+            'whatsappUrl' => $this->invoiceWhatsappUrl($job, $brand, $invoiceNumber),
         ];
-
-        if (!$public) {
-            $data['whatsappUrl'] = $this->invoiceWhatsappUrl($job, $brand, $invoiceNumber);
-        }
-
-        return $data;
     }
 
     private function invoiceBrand(Job $job): array
@@ -683,11 +668,11 @@ class JobController extends Controller
     }
 
     /**
-     * WhatsApp chat with the customer, message ready to send: amount, bank account and invoice link.
+     * WhatsApp chat with the customer, message ready to send: amount and bank account.
+     * The PDF itself is sent with the Share PDF button.
      */
     private function invoiceWhatsappUrl(Job $job, array $brand, string $invoiceNumber): string
     {
-        $link = URL::signedRoute('invoice.public', $job);
         $account = config('invoice_reminders.accounts.' . $job->job_type, config('invoice_reminders.accounts.it', []));
         $balance = (float) $job->balance_amount;
 
@@ -698,11 +683,9 @@ class JobController extends Controller
             if (!empty($account['account_number'])) {
                 $lines[] = 'Bank transfer: ' . $account['account_number'] . ' (' . ($account['account_name'] ?? 'Micronet') . ')';
             }
-            $lines[] = 'Invoice: ' . $link;
             $lines[] = 'After payment, please send the receipt to 9996210. Thank you.';
         } else {
             $lines[] = 'Paid in full: MVR ' . number_format((float) $job->total_amount, 2) . '. Thank you.';
-            $lines[] = 'Invoice: ' . $link;
         }
 
         $text = implode("\n", $lines);

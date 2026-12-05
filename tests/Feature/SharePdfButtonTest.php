@@ -55,7 +55,7 @@ class SharePdfButtonTest extends TestCase
             ->assertSee('Share PDF')->assertSee('data-target=".sheet"', false);
     }
 
-    public function test_whatsapp_customer_button_and_public_invoice_link(): void
+    public function test_whatsapp_customer_button_message(): void
     {
         $manager = User::factory()->create(['role' => User::ROLE_MANAGER]);
         $job = Job::create([
@@ -80,13 +80,7 @@ class SharePdfButtonTest extends TestCase
         $this->assertStringContainsString('Amount due: MVR 1,080.00', $text);
         $this->assertStringContainsString('Bank transfer: 7730000785866 (Hussain M. Ibrahim)', $text);
 
-        preg_match('/Invoice: (\S+)/', $text, $link);
-        auth()->logout();
-
-        // Customer can open the signed link without logging in
-        $this->get($link[1])->assertOk()->assertSee('TAX INVOICE')->assertSee('Share PDF')->assertDontSee('WhatsApp customer');
-
-        // Without the signature: refused
-        $this->get(route('invoice.public', $job))->assertForbidden();
+        $this->assertStringEndsWith('After payment, please send the receipt to 9996210. Thank you.', $text);
+        $this->assertStringNotContainsString('http', $text);
     }
 }

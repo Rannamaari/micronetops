@@ -89,11 +89,6 @@ Route::get('/', function () {
 
 // Contact form route (public, no auth required)
 Route::post('/contact', [ContactController::class, 'store'])->name('contact.store');
-
-// Customer opens their invoice from the WhatsApp link (signed URL, no login)
-Route::get('/invoice/{job}', [JobController::class, 'publicInvoice'])
-    ->middleware(['signed', 'throttle:60,1'])
-    ->name('invoice.public');
 Route::get('/services/{service}', [ServiceController::class, 'show'])->name('services.show');
 
 // Operations system route - redirects to login or dashboard
