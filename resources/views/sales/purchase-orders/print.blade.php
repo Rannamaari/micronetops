@@ -41,6 +41,7 @@
 <div class="sheet">
     <div class="no-print" style="text-align:right; margin-bottom:10px;">
         <button onclick="window.print()">Print</button>
+        @include('partials.share-pdf', ['target' => '.sheet', 'filename' => 'Purchase Order ' . $purchaseOrder->po_number . ' - ' . $purchaseOrder->vendor_name, 'phone' => $purchaseOrder->vendor_phone, 'title' => 'Purchase Order ' . $purchaseOrder->po_number])
     </div>
 
     <div class="flex justify-between items-start mb-4">

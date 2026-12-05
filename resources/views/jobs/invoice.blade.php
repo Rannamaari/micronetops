@@ -64,6 +64,7 @@
 <div class="invoice">
     <div class="no-print" style="text-align:right; margin-bottom:10px;">
         <button onclick="window.print()">Print</button>
+        @include('partials.share-pdf', ['target' => '.invoice', 'filename' => 'Invoice ' . $invoiceNumber . ' - ' . $billToName, 'phone' => $billToPhone, 'title' => 'Invoice ' . $invoiceNumber])
     </div>
 
     <div class="flex justify-between items-start mb-4">

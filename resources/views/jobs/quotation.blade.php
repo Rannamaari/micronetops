@@ -38,6 +38,7 @@
 <div class="invoice">
     <div class="no-print" style="text-align:right; margin-bottom:10px;">
         <button onclick="window.print()">Print</button>
+        @include('partials.share-pdf', ['target' => '.invoice', 'filename' => 'Quotation ' . $quotationNumber . ' - ' . ($job->customer_name ?? $job->customer?->name), 'phone' => $job->customer_phone ?? $job->customer?->phone, 'title' => 'Quotation ' . $quotationNumber])
     </div>
 
     <div class="flex justify-between items-start mb-4">
