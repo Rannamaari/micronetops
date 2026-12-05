@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Tax Invoice {{ $invoiceNumber }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    @if(!empty($isPublic))<meta name="robots" content="noindex, nofollow">@endif
     <style>
         body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 12px; color: #111827; margin: 0; padding: 20px; }
         .invoice { max-width: 800px; margin: 0 auto; position: relative; }
@@ -64,7 +65,11 @@
 <div class="invoice">
     <div class="no-print" style="text-align:right; margin-bottom:10px;">
         <button onclick="window.print()">Print</button>
-        @include('partials.share-pdf', ['target' => '.invoice', 'filename' => 'Invoice ' . $invoiceNumber . ' - ' . $billToName, 'phone' => $billToPhone, 'title' => 'Invoice ' . $invoiceNumber])
+        @if(!empty($whatsappUrl))
+            <a href="{{ $whatsappUrl }}" target="_blank" rel="noopener"
+               style="display:inline-block; background:#128c7e; color:#fff; border-radius:6px; padding:6px 12px; font-weight:600; text-decoration:none; margin-left:6px;">WhatsApp customer</a>
+        @endif
+        @include('partials.share-pdf', ['target' => '.invoice', 'filename' => 'Invoice ' . $invoiceNumber . ' - ' . $billToName, 'phone' => empty($isPublic) ? $billToPhone : null, 'title' => 'Invoice ' . $invoiceNumber])
     </div>
 
     <div class="flex justify-between items-start mb-4">

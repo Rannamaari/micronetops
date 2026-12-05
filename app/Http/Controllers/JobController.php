@@ -14,6 +14,7 @@ use App\Models\InventoryItem;
 use App\Services\InvoiceReminderSmsService;
 use App\Services\JobDesk;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
@@ -603,11 +604,45 @@ class JobController extends Controller
             $job = $draftSale->syncLinkedDraftJob() ?? $job;
         }
 
+        return view('jobs.invoice', $this->invoiceViewData($job, false));
+    }
+
+    /**
+     * Invoice opened by the customer from the WhatsApp link (signed URL, no login).
+     */
+    public function publicInvoice(Job $job)
+    {
+        return view('jobs.invoice', $this->invoiceViewData($job, true));
+    }
+
+    private function invoiceViewData(Job $job, bool $public): array
+    {
         $job->load(['customer', 'vehicle', 'acUnit', 'items.inventoryItem', 'payments']);
 
+        $brand = $this->invoiceBrand($job);
+
+        // Simple invoice number pattern: JOB-<id>
+        $invoiceNumber = 'JOB-' . str_pad($job->id, 5, '0', STR_PAD_LEFT);
+
+        $data = [
+            'job' => $job,
+            'brand' => $brand,
+            'invoiceNumber' => $invoiceNumber,
+            'isPublic' => $public,
+        ];
+
+        if (!$public) {
+            $data['whatsappUrl'] = $this->invoiceWhatsappUrl($job, $brand, $invoiceNumber);
+        }
+
+        return $data;
+    }
+
+    private function invoiceBrand(Job $job): array
+    {
         // Brand selection based on job type
         if ($job->job_type === 'ac') {
-            $brand = [
+            return [
                 'name' => 'Micro Cool',
                 'tagline' => 'We Fix, You Chill',
                 'address' => 'Janavaree Hingun, Near Dharubaaruge',
@@ -615,8 +650,9 @@ class JobController extends Controller
                 'email' => 'hello@micronet.mv',
                 'website' => 'cool.micronet.mv',
             ];
-        } elseif ($job->job_type === 'it') {
-            $brand = [
+        }
+        if ($job->job_type === 'it') {
+            return [
                 'name' => 'Micronet',
                 'tagline' => 'Engineering & General Services',
                 'address' => 'Janavaree Hingun, Near Dharubaaruge',
@@ -624,8 +660,9 @@ class JobController extends Controller
                 'email' => 'hello@micronet.mv',
                 'website' => 'micronet.mv',
             ];
-        } elseif ($job->job_type === 'easyfix') {
-            $brand = [
+        }
+        if ($job->job_type === 'easyfix') {
+            return [
                 'name' => 'Micronet - Easy Fix',
                 'tagline' => 'Handyman Services in Greater Male Area',
                 'address' => 'Janavaree Hingun, Near Dharubaaruge',
@@ -633,25 +670,45 @@ class JobController extends Controller
                 'email' => 'hello@micronet.mv',
                 'website' => 'easyfix.mv',
             ];
-        } else {
-            $brand = [
-                'name' => 'Micro Moto Garage',
-                'tagline' => 'Affordable & Reliable Motorbike Care',
-                'address' => 'Janavaree Hingun, Near Dharubaaruge',
-                'phone' => '+960 9996210',
-                'email' => 'hello@micronet.mv',
-                'website' => 'garage.micronet.mv',
-            ];
         }
 
-        // Simple invoice number pattern: JOB-<id>
-        $invoiceNumber = 'JOB-' . str_pad($job->id, 5, '0', STR_PAD_LEFT);
+        return [
+            'name' => 'Micro Moto Garage',
+            'tagline' => 'Affordable & Reliable Motorbike Care',
+            'address' => 'Janavaree Hingun, Near Dharubaaruge',
+            'phone' => '+960 9996210',
+            'email' => 'hello@micronet.mv',
+            'website' => 'garage.micronet.mv',
+        ];
+    }
 
-        return view('jobs.invoice', [
-            'job' => $job,
-            'brand' => $brand,
-            'invoiceNumber' => $invoiceNumber,
-        ]);
+    /**
+     * WhatsApp chat with the customer, message ready to send: amount, bank account and invoice link.
+     */
+    private function invoiceWhatsappUrl(Job $job, array $brand, string $invoiceNumber): string
+    {
+        $link = URL::signedRoute('invoice.public', $job);
+        $account = config('invoice_reminders.accounts.' . $job->job_type, config('invoice_reminders.accounts.it', []));
+        $balance = (float) $job->balance_amount;
+
+        $lines = ["{$brand['name']} - Invoice {$invoiceNumber}"];
+
+        if ($balance > 0) {
+            $lines[] = 'Amount due: MVR ' . number_format($balance, 2);
+            if (!empty($account['account_number'])) {
+                $lines[] = 'Bank transfer: ' . $account['account_number'] . ' (' . ($account['account_name'] ?? 'Micronet') . ')';
+            }
+            $lines[] = 'Invoice: ' . $link;
+            $lines[] = 'After payment, please send the receipt to 9996210. Thank you.';
+        } else {
+            $lines[] = 'Paid in full: MVR ' . number_format((float) $job->total_amount, 2) . '. Thank you.';
+            $lines[] = 'Invoice: ' . $link;
+        }
+
+        $text = implode("\n", $lines);
+        $phone = \App\Services\JobCustomerSms::normalizePhone($job->customer_phone ?: $job->customer?->phone);
+
+        return 'https://wa.me/' . ($phone ?? '') . '?text=' . rawurlencode($text);
     }
 
     /**
