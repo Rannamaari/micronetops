@@ -157,6 +157,7 @@ Route::middleware('auth')->group(function () {
         Route::get('reports/road-worthiness', [RoadWorthinessReportController::class, 'index'])
             ->name('reports.road-worthiness');
         Route::get('reports/daily-sales', [ReportsController::class, 'dailySales'])->name('reports.daily-sales');
+        Route::get('reports/sales-by-day', [ReportsController::class, 'salesByDay'])->name('reports.sales-by-day');
         Route::get('reports/best-sellers', [ReportsController::class, 'bestSellers'])->name('reports.best-sellers');
         Route::get('reports/low-inventory', [ReportsController::class, 'lowInventory'])->name('reports.low-inventory');
         Route::get('reports/sales-trends', [ReportsController::class, 'salesTrends'])->name('reports.sales-trends');

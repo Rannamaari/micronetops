@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DailySalesLog;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Job;
@@ -131,6 +132,17 @@ class ReportsController extends Controller
                         ],
                     ],
                     [
+                        'title' => 'Sales by Day',
+                        'description' => 'Each business, every day of the month, as bar charts. Spot days where no sale was entered.',
+                        'route' => route('reports.sales-by-day'),
+                        'badge' => 'Check',
+                        'theme' => 'red',
+                        'links' => [
+                            ['label' => 'This month', 'url' => route('reports.sales-by-day')],
+                            ['label' => 'Last month', 'url' => route('reports.sales-by-day', ['month' => $today->copy()->subMonthNoOverflow()->format('Y-m')])],
+                        ],
+                    ],
+                    [
                         'title' => 'Sales Trends',
                         'description' => 'Understand sales movement over the day, week, and month.',
                         'route' => route('reports.sales-trends'),
@@ -250,6 +262,118 @@ class ReportsController extends Controller
             'motoRevenue',
             'acRevenue'
         ));
+    }
+
+    /**
+     * Sales by day for each business, for one month: shows days where no sale was entered.
+     */
+    public function salesByDay(Request $request)
+    {
+        if (!Gate::allows('view-reports')) {
+            abort(403, 'Unauthorized. You do not have permission to view reports.');
+        }
+
+        $month = $request->query('month', now()->format('Y-m'));
+        try {
+            $start = \Carbon\Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfDay();
+        } catch (\Throwable $e) {
+            $start = now()->startOfMonth();
+        }
+        $end = $start->copy()->endOfMonth();
+        $today = now()->startOfDay();
+
+        $units = [
+            'moto' => ['label' => 'Micro Moto', 'color' => '#2563eb'],
+            'cool' => ['label' => 'Micro Cool', 'color' => '#0891b2'],
+            'it' => ['label' => 'Micronet', 'color' => '#7c3aed'],
+            'easyfix' => ['label' => 'EasyFix', 'color' => '#ea580c'],
+        ];
+
+        $logs = DailySalesLog::with('lines')
+            ->whereBetween('date', [$start->toDateString(), $end->toDateString()])
+            ->whereIn('business_unit', array_keys($units))
+            ->get();
+
+        // One row per day of the month
+        $days = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $days[$d->toDateString()] = [
+                'date' => $d->copy(),
+                'future' => $d->gt($today),
+                'friday' => $d->isFriday(),
+            ];
+        }
+
+        $submittedStatuses = ['submitted', DailySalesLog::STATUS_INVOICED, DailySalesLog::STATUS_PARTIAL_PAID, DailySalesLog::STATUS_PAID];
+
+        $grid = [];   // [unit][date] => ['amount' => , 'count' => , 'drafts' => , 'state' => ]
+        $summary = [];
+        foreach ($units as $unit => $info) {
+            $unitLogs = $logs->where('business_unit', $unit);
+            $total = 0;
+            $daysWithSales = 0;
+            $missing = 0;
+            $workingDays = 0;
+
+            foreach ($days as $date => $day) {
+                $dayLogs = $unitLogs->filter(fn ($l) => $l->date->toDateString() === $date);
+                $sales = $dayLogs->whereIn('status', $submittedStatuses);
+                $amount = round($sales->sum(fn ($l) => $l->totals['grand']), 2);
+                $drafts = $dayLogs->where('status', DailySalesLog::STATUS_DRAFT)->count();
+
+                if ($day['future']) {
+                    $state = 'future';
+                } elseif ($sales->count() > 0) {
+                    $state = 'sales';
+                } elseif ($drafts > 0) {
+                    $state = 'draft';
+                } elseif ($day['friday']) {
+                    $state = 'closed';
+                } else {
+                    $state = 'missing';
+                }
+
+                if (!$day['future'] && !$day['friday']) {
+                    $workingDays++;
+                }
+                if ($state === 'sales') {
+                    $daysWithSales++;
+                }
+                if ($state === 'missing' || $state === 'draft') {
+                    $missing++;
+                }
+
+                $total += $amount;
+                $grid[$unit][$date] = ['amount' => $amount, 'count' => $sales->count(), 'drafts' => $drafts, 'state' => $state];
+            }
+
+            $summary[$unit] = [
+                'total' => round($total, 2),
+                'days_with_sales' => $daysWithSales,
+                'working_days' => $workingDays,
+                'missing' => $missing,
+                'max' => max(1, collect($grid[$unit])->max('amount')),
+            ];
+        }
+
+        $dailyTotals = [];
+        foreach ($days as $date => $day) {
+            $dailyTotals[$date] = round(collect($units)->keys()->sum(fn ($u) => $grid[$u][$date]['amount']), 2);
+        }
+
+        return view('reports.sales-by-day', [
+            'month' => $start->format('Y-m'),
+            'monthLabel' => $start->format('F Y'),
+            'prevMonth' => $start->copy()->subMonth()->format('Y-m'),
+            'nextMonth' => $start->copy()->addMonth()->format('Y-m'),
+            'isCurrentOrFuture' => $start->copy()->addMonth()->gt($today),
+            'units' => $units,
+            'days' => $days,
+            'grid' => $grid,
+            'summary' => $summary,
+            'dailyTotals' => $dailyTotals,
+            'monthTotal' => round(array_sum($dailyTotals), 2),
+        ]);
     }
 
     /**
