@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\FaultTicketController;
+use App\Http\Controllers\Api\FinanceController;
 use App\Http\Controllers\Api\HrAttendanceController;
 use App\Http\Controllers\Api\HrEmployeeController;
 use App\Http\Controllers\Api\InventoryController;
@@ -131,3 +132,12 @@ Route::middleware('api.token')->group(function () {
         Route::get('/pending', [ExpenseController::class, 'pending']);
     });
 });
+
+/*
+|--------------------------------------------------------------------------
+| Read-only finance snapshot
+|--------------------------------------------------------------------------
+| GET only. Accepts FINANCE_READ_TOKEN (php artisan finance:token), which
+| works on this route and nowhere else, or the main bot token.
+*/
+Route::middleware('api.read')->get('/finance/snapshot', [FinanceController::class, 'snapshot']);

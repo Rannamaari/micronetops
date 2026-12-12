@@ -132,4 +132,7 @@ return [
     */
     'openclaw_api_token' => env('OPENCLAW_API_TOKEN'),
 
+    // Read-only token for GET /api/finance/snapshot (php artisan finance:token).
+    'finance_read_token' => env('FINANCE_READ_TOKEN'),
+
 ];

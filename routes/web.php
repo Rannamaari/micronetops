@@ -507,6 +507,7 @@ Route::middleware('auth')->group(function () {
         Route::patch('expense-categories/{expenseCategory}', [ExpenseCategoryController::class, 'update'])->name('expense-categories.update');
 
         Route::get('reports/pnl', [PnLController::class, 'index'])->name('reports.pnl');
+        Route::get('reports/finance-snapshot', [\App\Http\Controllers\Api\FinanceController::class, 'snapshot'])->name('reports.finance-snapshot');
     });
 
     // Day-to-day expense and vendor entry
