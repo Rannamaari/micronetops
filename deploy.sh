@@ -7,7 +7,7 @@ set -e  # Exit on error
 
 echo "🚀 Starting deployment..."
 
-cd /var/www/micronetops
+cd /var/www/micronet.mv/micronetops
 
 # Pull latest code
 echo "📥 Pulling latest code..."

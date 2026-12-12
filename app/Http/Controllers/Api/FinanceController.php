@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
  *   GET /reports/finance-snapshot?month=2026-12                 (signed-in admin or manager)
  *
  * With no dates it returns the current month to date. The longest range is 366 days.
+ * Optional: sections=receivables,payables (only those parts) and compact=1 (one-line JSON).
  */
 class FinanceController extends Controller
 {
@@ -24,6 +25,8 @@ class FinanceController extends Controller
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
             'month' => ['nullable', 'date_format:Y-m'],
+            'sections' => ['nullable', 'string', 'max:300'],
+            'compact' => ['nullable', 'boolean'],
         ]);
 
         if (! empty($validated['month'])) {
@@ -41,11 +44,20 @@ class FinanceController extends Controller
             return response()->json(['error' => 'Date range is limited to 366 days.'], 422);
         }
 
-        return response()->json(
-            FinanceSnapshot::build($from, $to),
-            200,
-            ['Cache-Control' => 'no-store'],
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        );
+        $data = FinanceSnapshot::build($from, $to);
+
+        // ?sections=receivables,payables returns only those parts (plus the period).
+        $sections = array_filter(array_map('trim', explode(',', (string) ($validated['sections'] ?? ''))));
+        if ($sections !== []) {
+            $data = array_intersect_key($data, array_flip(array_merge(['generated_at', 'period'], $sections)));
+        }
+
+        // ?compact=1 returns the JSON on one line (much smaller) instead of pretty-printed.
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        if (! $request->boolean('compact')) {
+            $flags |= JSON_PRETTY_PRINT;
+        }
+
+        return response()->json($data, 200, ['Cache-Control' => 'no-store'], $flags);
     }
 }

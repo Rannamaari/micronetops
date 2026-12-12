@@ -144,4 +144,12 @@ class FinanceSnapshotApiTest extends TestCase
             ->assertOk()->assertJsonPath('period.from', '2026-11-01');
         $this->actingAs($mechanic)->get(route('reports.finance-snapshot'))->assertForbidden();
     }
+
+    public function test_sections_and_compact_options(): void
+    {
+        $response = $this->getJson('/api/finance/snapshot?month=2026-11&sections=receivables,accounts&compact=1', $this->read)->assertOk();
+
+        $this->assertSame(['generated_at', 'period', 'receivables', 'accounts'], array_keys($response->json()));
+        $this->assertStringNotContainsString("\n", $response->getContent());
+    }
 }
